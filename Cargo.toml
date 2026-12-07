@@ -63,22 +63,35 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 x509-parser = { version = "0.18", default-features = false }
-rustls = { version = "0.23.45", default-features = false, features = ["ring", "std", "tls12"] }
-tokio-rustls = { version = "0.26.5", default-features = false, features = ["ring"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+tokio-rustls = { version = "0.26.5", default-features = false }
 gethostname = "1"
 arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
-# `ring` rather than the default aws-lc-rs: rustls already uses ring, and
-# aws-lc-rs needs cmake and NASM to build on Windows.
-# `rsa` verifies older Android peers' host keys. Local RSA signing is
+# Use the ring backend for SSH ciphers. The hybrid SSH key exchange is
+# provided separately by russh's `kex-mlkem` feature.
+# `key-rsa` verifies older Android peers' host keys. Local RSA signing is
 # rejected in core::payload (RUSTSEC-2023-0071); see docs/DEPENDENCY_SECURITY.md.
-russh = { version = "0.65", default-features = false, features = ["ring", "rsa"] }
-russh-sftp = "3"
+# Keep the algorithms that were enabled before russh made them opt-in.
+russh = { version = "0.66", default-features = false, features = [
+    "ring",
+    "cipher-aes-cbc",
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "hash-sha1",
+    "kex-dh",
+    "kex-ecdh",
+    "kex-mlkem",
+    "key-ecdsa",
+    "key-encryption",
+    "key-rsa",
+] }
+russh-sftp = "4"
 # The daemon's data (`store`), with SQLite built in so no platform needs
 # a system library.
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 # Its schema migrations (`src/store/migrations/`), embedded in the binary
 # and versioned by `PRAGMA user_version`.
-rusqlite_migration = { version = "2.7", features = ["from-directory"] }
+rusqlite_migration = { version = "2.9", features = ["from-directory"] }
 include_dir = "0.7"
 # The identity's certificate and key in its stored JSON; already in the tree.
 base64 = "0.23"
@@ -140,18 +153,17 @@ deadpool-sync = { version = "0.2", features = ["tracing"] }
 libc = { version = "0.2", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# The tray (`gui`), over D-Bus. Both on async-io, as iced's theme detection
-# already has zbus: its `tokio` feature would need a runtime on iced's
-# threads.
+# The tray uses ksni's async-io backend. Notifications use zbus's default
+# runtime and proxy API.
 ksni = { version = "0.3", default-features = false, features = ["async-io"], optional = true }
-zbus = { version = "5", default-features = false, features = ["async-io"], optional = true }
+zbus = { version = "6", default-features = false, features = ["default-rt", "proxy"], optional = true }
 # Not used directly: `dl` makes `display-info` load libxcb at run time, as
 # winit does, rather than link it, so the binary needs only libc.
 xcb = { version = "1.7", features = ["dl"], optional = true }
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 # The tray (`gui`), with `muda` menus (re-exported as `tray_icon::menu`).
-tray-icon = { version = "0.26", default-features = false, optional = true }
+tray-icon = { version = "0.28", default-features = false, optional = true }
 # The system's light or dark mode (`gui`), as it changes: iced hears of a
 # change only through the window, whose appearance it pins to the app's
 # theme. iced uses it on Linux; there iced's own detection works.
@@ -172,7 +184,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 [target.'cfg(windows)'.dependencies]
 # Starting on login (`gui`): a value under `HKCU\...\Run`. From windows-rs;
 # its `windows-*` dependencies are already in the tree.
-windows-registry = { version = "0.100", optional = true }
+windows-registry = { version = "0.101", optional = true }
 
 [[bin]]
 # The command line: `ferry-cli run` is the daemon, every other command

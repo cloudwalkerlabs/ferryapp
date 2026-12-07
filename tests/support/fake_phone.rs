@@ -48,7 +48,7 @@ use russh::{
     server::{Auth, Msg, Session},
 };
 use russh_sftp::protocol::{
-    Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, Status, StatusCode,
+    Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, SftpHandle, Status, StatusCode,
 };
 use serde_json::{Map, Value, json};
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
@@ -628,7 +628,7 @@ enum OpenHandle {
 /// An SFTP file system over a directory on disk.
 struct Storage {
     root: PathBuf,
-    handles: HashMap<String, OpenHandle>,
+    handles: HashMap<SftpHandle, OpenHandle>,
     next_handle: u64,
 }
 
@@ -644,9 +644,9 @@ impl Storage {
         Ok(self.root.join(relative))
     }
 
-    fn add_handle(&mut self, handle: OpenHandle) -> String {
+    fn add_handle(&mut self, handle: OpenHandle) -> SftpHandle {
         self.next_handle += 1;
-        let id = self.next_handle.to_string();
+        let id = SftpHandle::from(self.next_handle.to_string());
         self.handles.insert(id.clone(), handle);
         id
     }
@@ -704,7 +704,7 @@ impl russh_sftp::server::Handler for Storage {
         })
     }
 
-    async fn close(&mut self, id: u32, handle: String) -> Result<Status, Self::Error> {
+    async fn close(&mut self, id: u32, handle: SftpHandle) -> Result<Status, Self::Error> {
         self.handles.remove(&handle);
         Ok(ok(id))
     }
@@ -712,7 +712,7 @@ impl russh_sftp::server::Handler for Storage {
     async fn read(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
         offset: u64,
         len: u32,
     ) -> Result<Data, Self::Error> {
@@ -732,7 +732,7 @@ impl russh_sftp::server::Handler for Storage {
     async fn write(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
         offset: u64,
         data: Vec<u8>,
     ) -> Result<Status, Self::Error> {
@@ -760,7 +760,7 @@ impl russh_sftp::server::Handler for Storage {
         })
     }
 
-    async fn fstat(&mut self, id: u32, handle: String) -> Result<Attrs, Self::Error> {
+    async fn fstat(&mut self, id: u32, handle: SftpHandle) -> Result<Attrs, Self::Error> {
         let Some(OpenHandle::File(file)) = self.handles.get(&handle) else {
             return Err(StatusCode::Failure);
         };
@@ -783,7 +783,7 @@ impl russh_sftp::server::Handler for Storage {
     async fn fsetstat(
         &mut self,
         id: u32,
-        _handle: String,
+        _handle: SftpHandle,
         _attrs: FileAttributes,
     ) -> Result<Status, Self::Error> {
         Ok(ok(id))
@@ -803,7 +803,7 @@ impl russh_sftp::server::Handler for Storage {
         })
     }
 
-    async fn readdir(&mut self, id: u32, handle: String) -> Result<Name, Self::Error> {
+    async fn readdir(&mut self, id: u32, handle: SftpHandle) -> Result<Name, Self::Error> {
         let Some(OpenHandle::Directory { path, listed }) = self.handles.get_mut(&handle) else {
             return Err(StatusCode::Failure);
         };

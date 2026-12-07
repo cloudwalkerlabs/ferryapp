@@ -561,7 +561,7 @@ mod dbus {
 
     use futures_util::StreamExt;
     use tokio::sync::mpsc;
-    use zbus::{Connection, Proxy, zvariant::Value};
+    use zbus::{Connection, Proxy, Variant};
 
     use super::{
         super::{APP_ID, DesktopEvent},
@@ -632,8 +632,8 @@ mod dbus {
                     Some(Request::Show { id, title, body, actions }) => {
                         // Lets the server show the app's name and icon
                         // from its `.desktop` file.
-                        let hints: HashMap<&str, Value<'_>> =
-                            HashMap::from([("desktop-entry", Value::from(APP_ID))]);
+                        let hints: HashMap<&str, Variant<'_>> =
+                            HashMap::from([("desktop-entry", Variant::from(APP_ID))]);
                         let open = fl!("notify-open");
                         // A click on the body is `default`; a button's key
                         // is its index.

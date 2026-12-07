@@ -258,7 +258,7 @@ mod native {
         fn start(&self) {
             let commands = self.commands.clone();
             let events = self.events.clone();
-            MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+            MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
                 let command = commands
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -267,7 +267,7 @@ mod native {
                 if let Some(command) = command {
                     let _ = events.send(DesktopEvent::TrayChose(command));
                 }
-            }));
+            })));
             // A left click opens the window and a right click the menu, as
             // on Linux. macOS opens the menu on either, as its own do.
             #[cfg(windows)]
