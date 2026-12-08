@@ -13,7 +13,11 @@ use std::{sync::Arc, time::Duration};
 
 use russh::{
     client::{self, AuthResult, Handle},
-    keys::{PublicKeyOrCertificate, ssh_key::public::KeyData},
+    keys::{
+        PublicKeyOrCertificate,
+        ssh_encoding::Mpint,
+        ssh_key::public::{KeyData, RsaPublicKey},
+    },
 };
 use russh_sftp::client::SftpSession;
 use thiserror::Error;
@@ -131,9 +135,11 @@ fn certificate_key_data(certificate_der: &[u8]) -> Result<KeyData, SftpError> {
                 .map_err(|_| SftpError::UnsupportedPeerKey)
         }
         PublicKey::RSA(rsa) => {
-            let exponent = russh::keys::ssh_encoding::Mpint::from_positive_bytes(rsa.exponent);
-            let modulus = russh::keys::ssh_encoding::Mpint::from_positive_bytes(rsa.modulus);
-            russh::keys::ssh_key::public::RsaPublicKey::new(exponent, modulus)
+            let exponent =
+                Mpint::from_bytes(rsa.exponent).map_err(|_| SftpError::UnsupportedPeerKey)?;
+            let modulus =
+                Mpint::from_bytes(rsa.modulus).map_err(|_| SftpError::UnsupportedPeerKey)?;
+            RsaPublicKey::new(exponent, modulus)
                 .map(KeyData::Rsa)
                 .map_err(|_| SftpError::UnsupportedPeerKey)
         }

@@ -7,6 +7,8 @@
 //! connection. This module never skips handshake-signature verification: the
 //! custom verifiers below always delegate to rustls's real signature checks
 //! and only add device-id and pin comparisons on top of that.
+//! AWS-LC prefers hybrid X25519MLKEM768 in TLS 1.3 and offers classical
+//! key exchange for older peers.
 
 use std::sync::Arc;
 
@@ -227,7 +229,7 @@ fn build_client_config(
     expected_device_id: &str,
     pin: PeerPin,
 ) -> Result<ClientConfig, TlsError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let verifier = Arc::new(DeviceIdentityVerifier::new(
         expected_device_id.to_owned(),
         pin,
@@ -247,7 +249,7 @@ fn build_server_config(
     expected_device_id: &str,
     pin: PeerPin,
 ) -> Result<ServerConfig, TlsError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let verifier = Arc::new(DeviceIdentityVerifier::new(
         expected_device_id.to_owned(),
         pin,

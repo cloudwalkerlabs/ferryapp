@@ -1,7 +1,7 @@
 //! Direct tests of the protocol-v8 TLS transport: real handshake-signature
 //! verification, certificate pinning, and identity binding.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use ferry::{
     config::LocalIdentity,
@@ -9,7 +9,14 @@ use ferry::{
     transport::tls::{self, PeerPin, TlsMaterial, subject_public_key_info},
 };
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair};
+use rustls::{
+    NamedGroup, ServerConfig,
+    crypto::aws_lc_rs,
+    pki_types::{CertificateDer, PrivatePkcs8KeyDer},
+    version::{TLS12, TLS13},
+};
 use tokio::{net::TcpListener, time::timeout};
+use tokio_rustls::TlsAcceptor;
 
 async fn identity() -> LocalIdentity {
     LocalIdentity::load_or_create(&Store::open_in_memory().await.unwrap())
@@ -42,6 +49,15 @@ async fn valid_peers_complete_a_real_mutually_authenticated_handshake() {
     let client_stream = client_result.expect("client handshake succeeds");
     let server_stream = server_result.expect("server handshake succeeds");
     assert_eq!(
+        client_stream
+            .get_ref()
+            .1
+            .negotiated_key_exchange_group()
+            .unwrap()
+            .name(),
+        NamedGroup::X25519MLKEM768
+    );
+    assert_eq!(
         tls::client_peer_certificate(&client_stream).unwrap(),
         b.certificate_der()
     );
@@ -49,6 +65,48 @@ async fn valid_peers_complete_a_real_mutually_authenticated_handshake() {
         tls::server_peer_certificate(&server_stream).unwrap(),
         a.certificate_der()
     );
+}
+
+#[tokio::test]
+async fn connects_to_peers_with_only_classical_key_exchange() {
+    let a = identity().await;
+    let b = identity().await;
+    let a_material = TlsMaterial::new(a.certificate_der(), a.private_key_der());
+    for version in [&TLS12, &TLS13] {
+        let mut classical_provider = aws_lc_rs::default_provider();
+        classical_provider.kx_groups = vec![aws_lc_rs::kx_group::X25519];
+        let server_config = ServerConfig::builder_with_provider(Arc::new(classical_provider))
+            .with_protocol_versions(&[version])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from(b.certificate_der().to_vec())],
+                PrivatePkcs8KeyDer::from(b.private_key_der().to_vec()).into(),
+            )
+            .unwrap();
+        let acceptor = TlsAcceptor::from(Arc::new(server_config));
+        let (client_stream, server_stream) = loopback_pair().await;
+        let (client_result, server_result) = tokio::join!(
+            tls::connect(
+                client_stream,
+                &a_material,
+                b.device_id(),
+                PeerPin::Pinned(b.certificate_der().to_vec()),
+            ),
+            acceptor.accept(server_stream),
+        );
+        let client_stream = client_result.expect("client accepts classical key exchange");
+        server_result.expect("classical peer accepts Ferry's handshake");
+        assert_eq!(
+            client_stream
+                .get_ref()
+                .1
+                .negotiated_key_exchange_group()
+                .unwrap()
+                .name(),
+            NamedGroup::X25519
+        );
+    }
 }
 
 #[tokio::test]
